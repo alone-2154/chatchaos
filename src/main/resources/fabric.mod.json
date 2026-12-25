@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "chatchaos",
+  "version": "1.0.0",
+  "name": "Chat Chaos",
+  "description": "YouTube chat votes on chaos events",
+  "environment": "*",
+  "entrypoints": { "main": ["chatchaos.ChatChaos"] },
+  "depends": { "fabricloader": ">=0.19.5", "minecraft": "~26.3-", "java": ">=25", "fabric-api": "*" }
+}
