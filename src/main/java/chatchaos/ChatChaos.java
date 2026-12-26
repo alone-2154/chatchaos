@@ -26,14 +26,13 @@ public class ChatChaos implements ModInitializer {
     static class Config {
         String apiKey = "PUT_KEY_HERE";
         String video = "PUT_LIVE_LINK_HERE";
-        int voteSeconds = 60;
+        int cooldownSeconds = 3;
         int pollSeconds = 10;
     }
 
     record Event(String name, Consumer<MinecraftServer> action) {}
 
     private final List<Event> events = new ArrayList<>();
-    private final List<Event> options = new ArrayList<>();
     private Config config;
     private YouTubeChat chat;
     private int ticks;
@@ -80,7 +79,7 @@ public class ChatChaos implements ModInitializer {
         if (chat != null) chat.stop();
         chat = new YouTubeChat(config.apiKey, config.video, config.pollSeconds);
         chat.start();
-        newRound();
+        ticks = 0;
         return null;
     }
 
@@ -90,47 +89,24 @@ public class ChatChaos implements ModInitializer {
         if (heartTicks > 0) restoreHealth(server);
     }
 
-    private void newRound() {
-        List<Event> shuffled = new ArrayList<>(events);
-        Collections.shuffle(shuffled);
-        options.clear();
-        options.addAll(shuffled.subList(0, 3));
-        chat.votes.clear();
-        chat.votingOpen = true;
-        ticks = Math.max(20, config.voteSeconds) * 20;
-    }
-
     private void tick(MinecraftServer server) {
         if (heartTicks > 0 && --heartTicks == 0) restoreHealth(server);
         if (chat == null) return;
 
-        if (--ticks <= 0) {
-            int[] count = count();
-            int best = Math.max(count[0], Math.max(count[1], count[2]));
-            // Ties (and no votes) are settled at random among the leaders.
-            List<Event> leaders = new ArrayList<>();
-            for (int i = 0; i < 3; i++) if (count[i] == best) leaders.add(options.get(i));
-            Collections.shuffle(leaders);
-            run(server, leaders.get(0));
-            newRound();
-        } else if (ticks % 20 == 0) {
-            int[] count = count();
-            StringBuilder line = new StringBuilder("[" + ticks / 20 + "]");
-            for (int i = 0; i < 3; i++) {
-                line.append("  ").append(i + 1).append(") ").append(options.get(i).name())
-                    .append(" : ").append(count[i]);
-            }
-            if (!chat.status.equals("متصل")) line.append("  | ").append(chat.status);
-            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-                player.sendOverlayMessage(Component.literal(line.toString()));
+        if (ticks > 0) ticks--;
+        if (ticks == 0) {
+            Integer number = chat.queue.poll();
+            if (number != null && number <= events.size()) {
+                run(server, events.get(number - 1));
+                ticks = Math.max(1, config.cooldownSeconds) * 20;
             }
         }
-    }
-
-    private int[] count() {
-        int[] count = new int[3];
-        for (int vote : chat.votes.values()) count[vote - 1]++;
-        return count;
+        if (server.getTickCount() % 20 == 0) {
+            String line = chat.status.equals("متصل") ? "اكتب رقم من 1 لـ 9" : chat.status;
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                player.sendOverlayMessage(Component.literal(line));
+            }
+        }
     }
 
     private void run(MinecraftServer server, Event event) {

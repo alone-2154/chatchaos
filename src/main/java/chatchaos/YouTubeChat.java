@@ -11,8 +11,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -26,9 +24,8 @@ public class YouTubeChat {
     private ScheduledExecutorService executor;
     private String liveChatId, pageToken;
 
-    /** viewer channel id -> vote (1..3) */
-    public final Map<String, Integer> votes = new ConcurrentHashMap<>();
-    public volatile boolean votingOpen;
+    /** numbers typed in chat, waiting to run */
+    public final java.util.Queue<Integer> queue = new java.util.concurrent.ConcurrentLinkedQueue<>();
     public volatile String status = "جاري الاتصال...";
 
     public YouTubeChat(String key, String video, int pollSeconds) {
@@ -72,14 +69,14 @@ public class YouTubeChat {
             if (pageToken != null) url += "&pageToken=" + enc(pageToken);
             JsonObject page = get(url);
             // The first page is old history, so it does not count.
-            if (pageToken != null && votingOpen) {
+            if (pageToken != null) {
                 for (JsonElement element : page.getAsJsonArray("items")) {
                     JsonObject item = element.getAsJsonObject();
                     JsonElement text = item.getAsJsonObject("snippet").get("displayMessage");
                     if (text == null) continue;
                     int vote = parseVote(text.getAsString());
-                    if (vote > 0) {
-                        votes.put(item.getAsJsonObject("authorDetails").get("channelId").getAsString(), vote);
+                    if (vote > 0 && queue.size() < 20) {
+                        queue.add(vote);
                     }
                 }
             }
@@ -93,10 +90,11 @@ public class YouTubeChat {
         if (!executor.isShutdown()) executor.schedule(this::poll, wait, TimeUnit.SECONDS);
     }
 
-    /** Accepts 1, 222222, ٣ ... */
+    /** Accepts 1 to 9, also repeated (999999) or Arabic digits */
     static int parseVote(String message) {
-        String t = message.trim().replace('١', '1').replace('٢', '2').replace('٣', '3');
-        return t.matches("1+|2+|3+") ? t.charAt(0) - '0' : 0;
+        String t = message.trim();
+        for (int i = 1; i <= 9; i++) t = t.replace((char) ('\u0660' + i), (char) ('0' + i));
+        return t.matches("([1-9])\\1*") ? t.charAt(0) - '0' : 0;
     }
 
     private JsonObject get(String path) throws Exception {
