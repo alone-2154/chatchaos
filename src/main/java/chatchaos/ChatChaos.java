@@ -36,7 +36,8 @@ public class ChatChaos implements ModInitializer {
     private Config config;
     private YouTubeChat chat;
     private int ticks;
-    private int heartTicks;
+    /** command to run later -> ticks left */
+    private final java.util.Map<String, Integer> later = new java.util.HashMap<>();
 
     @Override
     public void onInitialize() {
@@ -86,11 +87,19 @@ public class ChatChaos implements ModInitializer {
     private void stop(MinecraftServer server) {
         if (chat != null) chat.stop();
         chat = null;
-        if (heartTicks > 0) restoreHealth(server);
+        later.keySet().forEach(cmd -> command(server, cmd));
+        later.clear();
     }
 
     private void tick(MinecraftServer server) {
-        if (heartTicks > 0 && --heartTicks == 0) restoreHealth(server);
+        for (var it = later.entrySet().iterator(); it.hasNext(); ) {
+            var task = it.next();
+            task.setValue(task.getValue() - 1);
+            if (task.getValue() <= 0) {
+                command(server, task.getKey());
+                it.remove();
+            }
+        }
         if (chat == null) return;
 
         if (ticks > 0) ticks--;
@@ -102,7 +111,7 @@ public class ChatChaos implements ModInitializer {
             }
         }
         if (server.getTickCount() % 20 == 0) {
-            String line = chat.status.equals("متصل") ? "اكتب رقم من 1 لـ 9" : chat.status;
+            String line = chat.status.equals("متصل") ? "تخريب: 1-15  |  مساعدة: 16-30" : chat.status;
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 player.sendOverlayMessage(Component.literal(line));
             }
@@ -124,32 +133,80 @@ public class ChatChaos implements ModInitializer {
         }));
     }
 
-    private void restoreHealth(MinecraftServer server) {
-        heartTicks = 0;
-        command(server, "execute as @a run attribute @s minecraft:max_health base set 20");
+    private void timed(String name, String now, String undo, int seconds) {
+        events.add(new Event(name, server -> {
+            command(server, now);
+            later.put(undo, seconds * 20);
+        }));
+    }
+
+    private void random(String name, String format, String... choices) {
+        events.add(new Event(name, server -> {
+            List<String> list = new ArrayList<>(List.of(choices));
+            Collections.shuffle(list);
+            for (int i = 0; i < 3; i++) command(server, String.format(format, list.get(i)));
+        }));
     }
 
     private void registerEvents() {
-        add("كريبر ورا ضهرك", "execute at @a rotated ~ 0 run summon minecraft:creeper ^ ^ ^-4");
-        add("العمالقة", "execute at @a run summon minecraft:zombie ~5 ~1 ~ {attributes:[{id:\"minecraft:scale\",base:4.0d}]}");
-        events.add(new Event("قلب واحد 30 ثانية", server -> {
-            command(server, "execute as @a run attribute @s minecraft:max_health base set 2");
-            heartTicks = 30 * 20;
+        String at = "execute at @a run ";
+        // sabotage: 1..15
+        add("زومبي عملاق", at + "summon minecraft:zombie ~5 ~1 ~ {attributes:[{id:\"minecraft:scale\",base:4.0d}]}");
+        add("تفجيرات", at + "summon minecraft:tnt ~ ~4 ~ {fuse:60}",
+                at + "summon minecraft:tnt ~2 ~5 ~ {fuse:70}", at + "summon minecraft:tnt ~-2 ~6 ~ {fuse:80}");
+        add("طيران", "effect give @a minecraft:levitation 6 2");
+        add("سكلتون بيسمم", at + "summon minecraft:bogged ~4 ~1 ~", at + "summon minecraft:bogged ~-4 ~1 ~");
+        timed("نص قلب", "execute as @a run attribute @s minecraft:max_health base set 1",
+                "execute as @a run attribute @s minecraft:max_health base set 20", 30);
+        add("افكت الويذر", "effect give @a minecraft:wither 10 1");
+        String arrow = at + "summon minecraft:arrow ~%s ~15 ~%s {Motion:[0.0d,-1.5d,0.0d]}";
+        add("اسهم من السما", String.format(arrow, "", ""), String.format(arrow, "1", ""),
+                String.format(arrow, "-1", ""), String.format(arrow, "", "1"), String.format(arrow, "", "-1"));
+        add("زومبي صغير", at + "summon minecraft:zombie ~3 ~1 ~ {IsBaby:1b}");
+        random("وحوش عشوائية", at + "summon minecraft:%s ~4 ~1 ~",
+                "zombie", "skeleton", "creeper", "spider", "witch", "husk", "stray");
+        add("وردن", at + "summon minecraft:warden ~6 ~1 ~");
+        events.add(new Event("تحترق 10 ثواني", server -> {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) player.setRemainingFireTicks(200);
         }));
-        events.add(new Event("خلط الإنفنتوري", server -> {
-            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-                Inventory inventory = player.getInventory();
-                List<ItemStack> items = new ArrayList<>();
-                for (int i = 0; i < 36; i++) items.add(inventory.getItem(i).copy());
-                Collections.shuffle(items);
-                for (int i = 0; i < 36; i++) inventory.setItem(i, items.get(i));
-            }
-        }));
-        String diamond = "execute at @a run summon minecraft:item ~ ~8 ~ {Item:{id:\"minecraft:diamond\",count:1}}";
-        add("مطر دايموند", diamond, diamond, diamond, diamond, diamond);
-        add("TNT فوق دماغك", "execute at @a run summon minecraft:tnt ~ ~4 ~ {fuse:80}");
-        add("العمى", "effect give @a minecraft:blindness 15");
-        add("طيران في الهوا", "effect give @a minecraft:levitation 6 2");
-        add("سرعة مجنونة", "effect give @a minecraft:speed 20 6");
+        add("جوع 10 ثواني", "effect give @a minecraft:hunger 10 100");
+        add("حفرة لافا", at + "fill ~ ~-2 ~ ~ ~-1 ~ minecraft:air", at + "setblock ~ ~-3 ~ minecraft:lava");
+        add("سندان فوقك", at + "setblock ~ ~10 ~ minecraft:anvil");
+        add("ويذر بوس", at + "summon minecraft:wither ~ ~3 ~10");
+
+        // help: 16..30
+        add("تفاح ذهبي", "give @a minecraft:golden_apple 5");
+        add("توتم", "give @a minecraft:totem_of_undying 1");
+        add("قلوب زيادة", "effect give @a minecraft:health_boost 120 4",
+                "effect give @a minecraft:instant_health 1 3");
+        timed("كريتيف 15 ثانية", "gamemode creative @a", "gamemode survival @a[gamemode=creative]", 15);
+        add("10 دايموند", "give @a minecraft:diamond 10");
+        add("افكتات مساعدة", "effect give @a minecraft:strength 10 1", "effect give @a minecraft:speed 10 1",
+                "effect give @a minecraft:regeneration 10 1", "effect give @a minecraft:resistance 10 1");
+        add("5 ثواني بدون دمج", "effect give @a minecraft:resistance 5 4");
+        random("بلوكات عشوائية", "give @a minecraft:%s 16",
+                "cobblestone", "oak_log", "obsidian", "glass", "iron_block", "tnt", "sand");
+        List<String> kills = new ArrayList<>();
+        for (String mob : new String[]{"zombie", "skeleton", "creeper", "spider", "cave_spider", "husk",
+                "stray", "drowned", "witch", "slime", "phantom", "bogged", "zombie_villager"}) {
+            kills.add("kill @e[type=minecraft:" + mob + "]");
+        }
+        add("الوحوش العادية تموت", kills.toArray(new String[0]));
+        add("15 اندر بيرل", "give @a minecraft:ender_pearl 15");
+        String end = "execute in minecraft:the_end run ";
+        add("نروح الاند", end + "forceload add 100 0", end + "fill 98 49 -2 102 49 2 minecraft:obsidian",
+                end + "fill 98 50 -2 102 52 2 minecraft:air", end + "tp @a 100 50 0", end + "forceload remove 100 0");
+        add("قروي بيبيع ادوات قوية", at + "summon minecraft:villager ~2 ~ ~ {VillagerData:{profession:\"minecraft:weaponsmith\",level:5,type:\"minecraft:plains\"},Offers:{Recipes:["
+                + trade("diamond_sword", "sharpness", 5) + "," + trade("diamond_pickaxe", "efficiency", 5) + "]}}",
+                "give @a minecraft:emerald 10");
+        add("10 نذرايت", "give @a minecraft:netherite_ingot 10");
+        add("قتل الويذر بوس", "kill @e[type=minecraft:wither]");
+        add("جولم", at + "summon minecraft:iron_golem ~2 ~1 ~");
+    }
+
+    private static String trade(String item, String enchant, int level) {
+        return "{buy:{id:\"minecraft:emerald\",count:5},sell:{id:\"minecraft:" + item
+                + "\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:" + enchant + "\":" + level
+                + "}}},maxUses:3}";
     }
 }

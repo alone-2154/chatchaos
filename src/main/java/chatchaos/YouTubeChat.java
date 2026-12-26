@@ -90,11 +90,11 @@ public class YouTubeChat {
         if (!executor.isShutdown()) executor.schedule(this::poll, wait, TimeUnit.SECONDS);
     }
 
-    /** Accepts 1 to 9, also repeated (999999) or Arabic digits */
+    /** 1..15 = sabotage, 16..30 = help, 0 = ignore */
     static int parseVote(String message) {
         String t = message.trim();
-        for (int i = 1; i <= 9; i++) t = t.replace((char) ('\u0660' + i), (char) ('0' + i));
-        return t.matches("([1-9])\\1*") ? t.charAt(0) - '0' : 0;
+        for (int i = 0; i <= 9; i++) t = t.replace((char) ('\u0660' + i), (char) ('0' + i));
+        return t.matches("[1-9]|[12][0-9]|30") ? Integer.parseInt(t) : 0;
     }
 
     private JsonObject get(String path) throws Exception {
